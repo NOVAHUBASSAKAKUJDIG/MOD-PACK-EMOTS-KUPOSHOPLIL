@@ -539,12 +539,12 @@ SL.forEach((s, i) => { $("sl" + i).oninput = (e) => { const v = +e.target.value,
 /* ---- pack and save ---- */
 const inside = !!(window.claude && window.claude.use), dlP = inside ? window.claude.use("downloads").catch(() => null) : null;
 let kind = inside ? ".zip" : ".mcaddon";
-const extUI = () => { press("ext2", "e", kind); $("extN").hidden = !inside; document.querySelector('[data-e=".mcaddon"]').disabled = inside; $("ext").textContent = kind === ".zip" ? "ไฟล์ .zip ให้เปลี่ยน .zip เป็น .mcaddon แล้วเปิดด้วย Minecraft" : "ไฟล์ .mcaddon เปิดด้วย Minecraft ได้เลย"; };
+const extUI = () => { press("ext2", "e", kind); $("extN").hidden = !inside; document.querySelector('[data-e=".mcaddon"]').disabled = inside; $("ext").textContent = kind === ".zip" ? "ไฟล์ .zip อย่าแตะเปิด เพราะเครื่องจะแตกเป็นโฟลเดอร์ ให้กดค้างแล้วเปลี่ยนชื่อ .zip เป็น .mcaddon" : "ไฟล์ .mcaddon เปิดด้วย Minecraft ได้เลย"; };
 document.querySelectorAll("#ext2 button").forEach((b) => (b.onclick = () => { kind = b.dataset.e; extUI(); })); extUI();
 async function save(base, blob, msg, ext) {
   base = base.replace(/[^A-Za-z0-9 ._-]+/g, "").trim().replace(/ +/g, "_") || "KUPO_mod";   // plain letters only: phones pass the name on to the game
   if (inside) { const dl = await dlP; if (!dl) { msg.className = "bad"; msg.textContent = "ลิงก์นี้บันทึกไฟล์ให้ไม่ได้ ขอลิงก์เว็บตัวเต็มจากเจ้าของมอด"; return; }
-    try { await dl.save({ filename: base + ".zip", data: blob }); msg.className = "ok"; msg.textContent = `บันทึกแล้ว ไฟล์ชื่อ ${base}.zip เปลี่ยน .zip เป็น ${ext} ก่อนเปิด`; } catch (e) { msg.className = "warn"; msg.textContent = e?.code === "declined" ? "ยังไม่ได้บันทึก กดอีกครั้งได้" : e?.code === "host_unavailable" ? "แอปนี้บันทึกไฟล์ไม่ได้ เปิดหน้านี้ในเบราว์เซอร์แทน" : "บันทึกไม่สำเร็จ ลองใหม่อีกครั้ง"; } return; }
+    try { await dl.save({ filename: base + ".zip", data: blob }); msg.className = "ok"; msg.textContent = `บันทึกแล้ว ไฟล์ชื่อ ${base}.zip อย่าแตะเปิดไฟล์ ให้กดค้าง แล้วเปลี่ยนชื่อ .zip เป็น ${ext}`; } catch (e) { msg.className = "warn"; msg.textContent = e?.code === "declined" ? "ยังไม่ได้บันทึก กดอีกครั้งได้" : e?.code === "host_unavailable" ? "แอปนี้บันทึกไฟล์ไม่ได้ เปิดหน้านี้ในเบราว์เซอร์แทน" : "บันทึกไม่สำเร็จ ลองใหม่อีกครั้ง"; } return; }
   const a = document.createElement("a"); a.href = URL.createObjectURL(kind === ".zip" ? blob : new Blob([blob], { type: "application/octet-stream" })); a.download = base + kind; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 60000); msg.className = "ok"; msg.textContent = kind === ".zip" ? `บันทึกแล้ว เปลี่ยน .zip เป็น ${ext} ก่อนเปิด` : "บันทึกแล้ว เปิดไฟล์ด้วย Minecraft ได้เลย";
 }
 $("pack").onclick = async () => {
@@ -553,8 +553,10 @@ $("pack").onclick = async () => {
   b.disabled = true; said("", "กำลังแพ็ก");
   try {
     const L_ = []; for (const h of parts) { build(h); if (!h.bones) h.bones = h.kind === "head" ? K.build(h.model, h.adj) : h.model ? O.fromModel(h.model, h.adj, h.arm, !h.hide) : O.fromSkin(h.arm, !h.hide); L_.push({ kind: h.kind, no: h.no, name: h.name.trim() || (h.kind === "head" ? "หัว" : "ชุด"), slot: h.slot, hide: h.hide, arm: h.arm, model: h.model, adj: h.adj, bones: h.bones, res: h.res, texture: h.bytes, icon: await shot(h, 64) }); }
-    const nm = $("mod").value.trim() || "KUPO SKIN", { zip, items } = KupoEmbed.pack(JSZip, window.KUPO_SKELETON, L_, { name: nm, cover: await shot(parts[0], 256) }), blob = await zip.generateAsync({ type: "blob", compression: "DEFLATE" }); await save(`${nm} ${L_[0].kind === "head" ? "H" : "B"}${L_[0].no}`, blob, o, ".mcaddon");
+    const nm = $("mod").value.trim() || "KUPO SKIN", { zip, items } = KupoEmbed.pack(JSZip, window.KUPO_SKELETON, L_, { name: nm, cover: await shot(parts[0], 256) }), blob = await zip.generateAsync({ type: "blob", compression: "DEFLATE" }); if (Object.keys((await JSZip.loadAsync(blob, { checkCRC32: true })).files).length !== Object.keys(zip.files).length) throw Error("zip"); await save(`${nm} ${L_[0].kind === "head" ? "H" : "B"}${L_[0].no}`, blob, o, ".mcaddon");
     for (const [k, t] of items.entries()) { const p = document.createElement("span"); p.style.cssText = "display:block;color:var(--ink);overflow-wrap:anywhere"; p.textContent = `${L_[k].name}: /give @s ${t}`; o.append(p); }
+    const f = inside ? null : new File([blob], `${(K.slug(nm) || "kupo_skin")}_${L_[0].kind === "head" ? "h" : "b"}${L_[0].no}.mcaddon`, { type: "application/octet-stream" }); let can = false; try { can = !!(f && navigator.canShare && navigator.canShare({ files: [f] })); } catch {}
+    if (can) { const g = document.createElement("button"); g.className = "btn"; g.id = "send"; g.style.marginTop = "12px"; g.textContent = "ส่งเข้า Minecraft"; g.onclick = async () => { try { await navigator.share({ files: [f] }); } catch (e) { if (e.name !== "AbortError") { console.error(e); g.textContent = "ส่งไม่ได้ ใช้ไฟล์ที่บันทึกแทน"; g.disabled = true; } } }; o.append(g); }
   } catch (e) { console.error(e); said("bad", "แพ็กไม่สำเร็จ ลองเปิดโมเดลใหม่อีกครั้ง"); }
   b.disabled = false;
 };
