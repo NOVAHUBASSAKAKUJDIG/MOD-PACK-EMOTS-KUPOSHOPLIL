@@ -82,9 +82,9 @@ progress{width:100%;height:14px;accent-color:var(--go)}
 <div><label class="t" for="mod">ชื่อมอด</label><input type="text" id="mod" autocomplete="off" maxlength="50" value="KUPO SKIN"></div>
 <div><span class="t">สกุลไฟล์</span><div class="seg s2" id="ext2"><button data-e=".mcaddon" aria-pressed="true">.mcaddon</button><button data-e=".zip" aria-pressed="false">.zip</button></div><p class="hint" id="extN" hidden style="margin-top:6px">หน้านี้เปิดอยู่ใน Claude ซึ่งบันทึกได้แค่ .zip ถ้าอยากได้ .mcaddon เลย ให้ใช้เว็บตัวที่อัปขึ้นโฮสต์เอง</p></div>
 <button class="btn" id="pack">แพ็กและบันทึกมอด</button>
-<p id="out" aria-live="polite"></p><p class="hint" id="ver">เว็บรุ่น 3.5 (28 ธ.ค.)</p>
+<p id="out" aria-live="polite"></p><p class="hint" id="ver">เว็บรุ่น 3.6 (28 ธ.ค.)</p>
 </div>
-<div style="margin:18px 0"><span class="t">เกมบอกว่าไฟล์เสีย</span><button class="btn" id="chkB" type="button">ตรวจไฟล์มอด</button><input type="file" id="chk" hidden><p id="chkO" aria-live="polite"></p><p class="hint">เลือกไฟล์ที่เกมไม่รับ เว็บจะบอกว่าเสียตรงไหน ถ้าไฟล์กดเลือกไม่ได้ แปลว่ามันกลายเป็นโฟลเดอร์แล้ว ให้แพ็กใหม่</p></div>
+<div style="margin:18px 0"><span class="t">เกมบอกว่าไฟล์เสีย</span><button class="btn" id="chkB" type="button">ตรวจไฟล์มอด</button><input type="file" id="chk" hidden><p id="chkO" aria-live="polite"></p><p class="hint" style="margin-top:8px">เลือกไฟล์ที่เกมไม่รับ เว็บจะบอกว่าเสียตรงไหน ถ้าไฟล์กดเลือกไม่ได้ แปลว่ามันกลายเป็นโฟลเดอร์แล้ว ให้แพ็กใหม่</p></div>
 <ol class="how"><li id="ext"></li><li>ลงมอดหลัก KUPO EMOTES THAI 3.4 ขึ้นไปในโลกก่อน แล้วค่อยเปิดมอดเสริมนี้ ให้มอดเสริมอยู่เหนือมอดหลัก</li><li>หัวกับชุดอยู่ในหมวดอุปกรณ์ หยิบมาใส่แล้วขยับตามทุกท่า</li><li>ใส่มอดเสริมหลายตัวในโลกเดียวได้ แต่เบอร์ต้องไม่ซ้ำกัน</li><li>ชื่อมอดเดิม เกมจะอัปเดตทับตัวเก่าให้ ถ้าอยากได้เป็นคนละมอดให้ตั้งคนละชื่อ</li></ol>
 </main>
 </div>
@@ -338,6 +338,32 @@ if (node) module.exports = api; else root.KupoOutfit = api;
 })(typeof self !== "undefined" ? self : this);
 
 </script><script>
+/* Plain zip writer and checker, no compression and nothing asynchronous: some phones' browsers damaged archives made by the general library. */
+(function (root) {
+"use strict";
+const crc = (u) => { let c = -1; for (let i = 0; i < u.length; i++) { c ^= u[i]; for (let k = 0; k < 8; k++) c = c & 1 ? (c >>> 1) ^ 0xedb88320 : c >>> 1; } return ~c >>> 0; };
+let T = null; const fast = (u) => { if (!T) { T = new Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? (c >>> 1) ^ 0xedb88320 : c >>> 1; T[n] = c >>> 0; } } let c = 0xffffffff; for (let i = 0; i < u.length; i++) c = (T[(c ^ u[i]) & 255] ^ (c >>> 8)) >>> 0; return (c ^ 0xffffffff) >>> 0; };
+/** Map name -> string or bytes, in order; returns one Uint8Array */
+function make(files) {
+  const E = new TextEncoder(), d = new Date(), time = (d.getHours() << 11) | (d.getMinutes() << 5) | (d.getSeconds() >> 1), date = ((d.getFullYear() - 1980) << 9) | ((d.getMonth() + 1) << 5) | d.getDate();
+  const L = [...files].map(([n, v]) => { const b = typeof v === "string" ? E.encode(v) : v; if (!(b instanceof Uint8Array) || !b.length) throw Error("ว่าง " + n); return { n: E.encode(n), b, c: fast(b) }; });
+  const size = L.reduce((a, f) => a + 76 + 2 * f.n.length + f.b.length, 22), out = new Uint8Array(size), v = new DataView(out.buffer); let p = 0; const u16 = (x) => { v.setUint16(p, x, true); p += 2; }, u32 = (x) => { v.setUint32(p, x, true); p += 4; }, put = (b) => { out.set(b, p); p += b.length; };
+  const common = (f) => { u16(20); u16(0); u16(0); u16(time); u16(date); u32(f.c); u32(f.b.length); u32(f.b.length); u16(f.n.length); u16(0); };
+  for (const f of L) { f.at = p; u32(0x04034b50); common(f); put(f.n); put(f.b); }
+  const start = p; for (const f of L) { u32(0x02014b50); u16(20); common(f); u16(0); u16(0); u16(0); u32(0); u32(f.at); put(f.n); }
+  const len = p - start; u32(0x06054b50); u16(0); u16(0); u16(L.length); u16(L.length); u32(len); u32(start); u16(0); return out;
+}
+/** reads an archive from make() back and compares every byte count and checksum; "" when all is well */
+function check(u, count) {
+  const v = new DataView(u.buffer, u.byteOffset, u.length), e = u.length - 22; if (e < 0 || v.getUint32(e, true) !== 0x06054b50) return "ท้ายไฟล์"; const n = v.getUint16(e + 10, true); if (n !== count) return "จำนวนไฟล์"; let p = v.getUint32(e + 16, true);
+  for (let i = 0; i < n; i++) { if (v.getUint32(p, true) !== 0x02014b50) return "สารบัญ " + i; const c = v.getUint32(p + 16, true), s = v.getUint32(p + 24, true), l = v.getUint16(p + 28, true), at = v.getUint32(p + 42, true), q = at + 30 + v.getUint16(at + 26, true); if (v.getUint32(at, true) !== 0x04034b50) return "ตำแหน่ง " + i; if (crc(u.subarray(q, q + s)) !== c) return "ข้อมูล " + i; p += 46 + l; }
+  return "";
+}
+const api = { make, check, crc, fast }; if (typeof module !== "undefined" && module.exports) module.exports = api; else root.KupoZip = api;
+})(typeof self !== "undefined" ? self : this);
+
+</script>
+<script>
 /* Skin pack for KUPO EMOTES THAI 3.4 and later: heads and outfits only. The main mod keeps 64 numbered places for heads and 64 for outfits on the player's own skeleton; a pack fills the numbers it uses, so its parts follow every dance. */
 (function (root) {
 "use strict";
@@ -356,7 +382,7 @@ function oneLoop(list) {
 }
 /** parts: {kind:"head"|"body", no:1-64, name, slot, hide, arm, bones, model, adj, res, texture, icon} -> {zip, items} */
 function pack(JSZip, skeleton, parts, o) {
-  const z = new JSZip(), F = new Map(), D = K.slug(o.name) || "kupo_skin", BP = D + "_BP/", RP = D + "_RP/", W = (p, d) => F.set(p, JSON.stringify(d)), id = (s) => uid("skin/" + o.name + "/" + s), atlas = {}, items = [];
+  const z = JSZip ? new JSZip() : null, F = new Map(), D = K.slug(o.name) || "kupo_skin", BP = D + "_BP/", RP = D + "_RP/", W = (p, d) => F.set(p, JSON.stringify(d)), id = (s) => uid("skin/" + o.name + "/" + s), atlas = {}, items = [];
   const mins = Math.max(0, Math.floor((Date.now() - Date.UTC(2026, 0, 1)) / 60000)), ver = [1, Math.floor(mins / 1440), mins % 1440];   // later packs get a higher version, every part under 65536
   const man = (p, type, dep) => ({ format_version: 2, header: { name: o.name + (dep ? "" : " (Resource)"), description: "§aมอดเสริมหัวและชุด §7ใช้คู่กับ KUPO EMOTES THAI 3.4 ขึ้นไป", uuid: id(p), version: ver, min_engine_version: [1, 26, 0] }, modules: [{ type, uuid: id(p + "0"), version: ver }], ...(dep ? { dependencies: [{ uuid: dep, version: ver }] } : {}), metadata: { authors: ["KUPO SHOP", "NOVASHOP"] } });
   W(BP + "manifest.json", man("bp", "data", id("rp"))); W(RP + "manifest.json", man("rp", "resources"));
@@ -370,7 +396,7 @@ function pack(JSZip, skeleton, parts, o) {
     if (h.model) { const L = Object.values(K.animations(h.model, h.adj, place, new Set((head ? h.bones : h.bones.extra).map((b) => b.name))).json.animations); if (L.length) W(`${RP}animations/kupo_${place}.animation.json`, { format_version: "1.8.0", animations: { ["animation.kupo." + place]: oneLoop(L) } }); }
   }
   W(RP + "textures/item_texture.json", { resource_pack_name: D, texture_name: "atlas.items", texture_data: atlas }); for (const p of [BP, RP]) F.set(p + "pack_icon.png", o.cover);
-  for (const [k, v] of F) z.file(k, v, { createFolders: false }); return { zip: z, items };
+  if (z) for (const [k, v] of F) z.file(k, v, { createFolders: false }); return { zip: z, files: F, items };
 }
 const api = { pack, uid, PLACES };
 if (node) module.exports = api; else root.KupoEmbed = api;
@@ -449,7 +475,7 @@ function shot(h, n) {
   const g = document.createElement("canvas"), s = [cv.width, cv.height]; g.width = g.height = n; const x = g.getContext("2d");
   if (gl && ready(h)) { const lo = [1e9, 1e9], hi = [-1e9, -1e9]; for (const k in h.mesh) { const v = h.mesh[k]; for (let i = 0; i < v.length; i += 11) { lo[0] = Math.min(lo[0], v[i]); hi[0] = Math.max(hi[0], v[i]); lo[1] = Math.min(lo[1], v[i + 1]); hi[1] = Math.max(hi[1], v[i + 1]); } }
     const y = (lo[1] + hi[1]) / 2, R = Math.min(Math.max((hi[1] - lo[1]) / 2, Math.abs(lo[0]), Math.abs(hi[0]), 5), 18); cv.width = cv.height = n * 2; scene(n * 2, n * 2, camera(1, 1, 28, 14, R * 5, y), null, h); x.drawImage(cv, 0, 0, n, n); [cv.width, cv.height] = s; dirty = true; }
-  return new Promise((ok) => g.toBlob(ok, "image/png"));
+  return g.toDataURL("image/png");
 }
 { let d = null; cv.addEventListener("pointerdown", (e) => { d = [e.clientX, yaw]; goal = null; cv.setPointerCapture(e.pointerId); }); cv.addEventListener("pointermove", (e) => { if (d) { yaw = d[1] - (e.clientX - d[0]) * .6; dirty = true; } }); for (const n of ["pointerup", "pointercancel"]) cv.addEventListener(n, () => (d = null)); }
 document.querySelectorAll("[data-y]").forEach((b) => (b.onclick = () => { let g = +b.dataset.y; while (g - yaw > 180) g -= 360; while (g - yaw < -180) g += 360; goal = g; }));
@@ -488,7 +514,7 @@ const say = (t, c) => { $("iMsg").textContent = t; $("iMsg").className = c || ""
 const calm = () => (matchMedia("(prefers-reduced-motion:reduce)").matches ? "auto" : "smooth"), see = () => scrollTo({ top: 0, behavior: calm() });
 function setTex(h, t) { h.img = t.img; h.bytes = bytes(t.src); h.res = t.res; if (gl) { if (h.gl) gl.deleteTexture(h.gl); h.gl = mk(t.img); } h.hide = covers(h); build(h); }
 const told = (t, how) => [`${how} ${t.img.width}×${t.img.height}` + (t.n > 1 ? ` รวมจาก ${t.n} ภาพ` : "") + (t.was ? ` ย่อจาก ${t.was}` : ""), "ok"];
-async function thumb(h) { if (!ready(h)) return; h.thumb = await url(await shot(h, 64)); list(); }
+async function thumb(h) { if (!ready(h)) return; h.thumb = shot(h, 64); list(); }
 let modOwn = false; $("mod").oninput = (e) => (modOwn = e.target.value.trim() !== "");   // each pack needs a name of its own, so it follows the first part until it is typed over
 function list() {
   if (!modOwn && parts.length) $("mod").value = `KUPO SKIN ${parts[0].name}`.trim().slice(0, 50);
@@ -552,18 +578,22 @@ function sendUI(o, blob, base) {
   if (can) { n.textContent = "กดแล้วเลือก Minecraft ถ้าไม่มีให้เลือก กดบันทึกไปที่ไฟล์ แล้วเปิดจากแอปไฟล์"; g.onclick = async () => { try { await navigator.share({ files: [f] }); } catch (e) { if (e.name !== "AbortError") { console.error(e); no(); } } }; } else no();
   o.append(g, n);
 }
+/* the finished file, read back from the browser and compared before anyone gets it */
+async function sealed(files) {
+  let why = ""; for (let i = 0; i < 3; i++) { const u = KupoZip.make(files); why = KupoZip.check(u, files.size); if (why) continue; const b = new Blob([u], { type: "application/octet-stream" }), w = new Uint8Array(await new Response(b).arrayBuffer()); why = w.length !== u.length ? `ขนาด ${w.length}/${u.length}` : KupoZip.check(w, files.size); if (!why) return b; } throw Error("zip " + why);
+}
 /* look inside a file the game refused */
 async function inspect(f) {
   let u; try { u = new Uint8Array(await f.arrayBuffer()); } catch { return { t: "อ่านไฟล์นี้ไม่ได้ น่าจะเป็นโฟลเดอร์ ไม่ใช่ไฟล์ zip ให้แพ็กใหม่" }; }
   if (!u.length) return { t: "ไฟล์ว่างเปล่า 0 ไบต์ เครื่องบันทึกไม่สำเร็จ ให้แพ็กใหม่" };
   const size = `${(u.length / 1024).toFixed(0)} KB`, head = new TextDecoder().decode(u.slice(0, 200)).trim();
   if (u[0] !== 80 || u[1] !== 75) return { t: /^</.test(head) ? `ข้างในเป็นหน้าเว็บ ไม่ใช่มอด (${size}) ให้แพ็กใหม่` : /^\{/.test(head) ? `ข้างในเป็นไฟล์โมเดลหรือ JSON ไม่ใช่มอด (${size}) ให้แพ็กใหม่` : `ไม่ใช่ไฟล์ zip (${size}) ให้แพ็กใหม่` };
-  let z; try { z = await JSZip.loadAsync(u, { checkCRC32: true }); } catch { return { t: `ไฟล์ zip ขาดหรือเสีย (${size}) บันทึกมาไม่ครบ ให้แพ็กใหม่` }; }
+  let z; try { z = await JSZip.loadAsync(u, { checkCRC32: true }); } catch (x) { return { t: `ไฟล์ zip ขาดหรือเสีย (${size}: ${String(x.message).slice(0, 80)}) ให้แพ็กใหม่` }; }
   const all = Object.values(z.files).filter((e) => !e.dir && !/(^|\/)(__MACOSX|\.DS_Store)/.test(e.name)), man = all.filter((e) => /(^|\/)manifest\.json$/.test(e.name)), inner = all.filter((e) => /\.(mcaddon|mcpack|zip)$/i.test(e.name));
-  if (!man.length && inner.length === 1) return { t: "เป็น zip ซ้อน zip ซ่อมให้แล้ว กดส่งหรือบันทึกด้านล่าง", fix: await inner[0].async("blob") };
+  if (!man.length && inner.length === 1) return { t: "เป็น zip ซ้อน zip ซ่อมให้แล้ว กดส่งหรือบันทึกด้านล่าง", fix: new Blob([await inner[0].async("uint8array")]) };
   if (!man.length) return { t: `เป็น zip ปกติ แต่ข้างในไม่มีมอด (${size})` };
   const deep = Math.min(...man.map((e) => e.name.split("/").length));
-  if (deep > 2) { const cut = man[0].name.split("/").slice(0, deep - 2).join("/") + "/", y = new JSZip(); for (const e of all.sort((a, b) => /manifest\.json$/.test(b.name) - /manifest\.json$/.test(a.name))) if (e.name.startsWith(cut)) y.file(e.name.slice(cut.length), await e.async("uint8array"), { createFolders: false }); return { t: "มีโฟลเดอร์ซ้อนเกินมา ซ่อมให้แล้ว กดส่งหรือบันทึกด้านล่าง", fix: await y.generateAsync({ type: "blob", compression: "DEFLATE" }) }; }
+  if (deep > 2) { const cut = man[0].name.split("/").slice(0, deep - 2).join("/") + "/", y = new Map(); for (const e of all.sort((a, b) => /manifest\.json$/.test(b.name) - /manifest\.json$/.test(a.name))) if (e.name.startsWith(cut)) y.set(e.name.slice(cut.length), await e.async("uint8array")); return { t: "มีโฟลเดอร์ซ้อนเกินมา ซ่อมให้แล้ว กดส่งหรือบันทึกด้านล่าง", fix: await sealed(y) }; }
   return { good: 1, t: `ไฟล์นี้เป็น zip ที่สมบูรณ์ (${size}, ${man.length} แพ็ก)`, fix: new Blob([u]) };
 }
 $("chkB").onclick = () => $("chk").click();
@@ -575,15 +605,16 @@ async function save(base, blob, msg, ext) {
   const a = document.createElement("a"); a.href = URL.createObjectURL(kind === ".zip" ? blob : new Blob([blob], { type: "application/octet-stream" })); a.download = base + kind; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 60000); msg.className = "ok"; msg.textContent = kind === ".zip" ? `บันทึกแล้ว เปลี่ยน .zip เป็น ${ext} ก่อนเปิด` : "บันทึกแล้ว เปิดไฟล์ด้วย Minecraft ได้เลย";
 }
 $("pack").onclick = async () => {
-  const o = $("out"), b = $("pack"), said = (c, t) => { o.className = c; o.textContent = t; }, lack = parts.find((h) => !h.bytes), twin = parts.find((h) => taken(h, h.no)); if (!parts.length) return;
-  if (lack) { choose(lack); return said("warn", `${lack.name} ยังไม่มีเทกเจอร์ เลือกรูป .png ก่อน`); } if (twin) { choose(twin); return said("warn", `${twin.kind === "head" ? "หัว" : "ชุด"}เบอร์ ${twin.no} ซ้ำกัน เปลี่ยนเบอร์ก่อน`); } if (!window.JSZip) return said("bad", "โหลดตัวแพ็กไม่ได้ เช็กอินเทอร์เน็ตแล้วเปิดหน้านี้ใหม่");
+  let step = ""; const o = $("out"), b = $("pack"), said = (c, t) => { o.className = c; o.textContent = t; }, lack = parts.find((h) => !h.bytes), twin = parts.find((h) => taken(h, h.no)); if (!parts.length) return;
+  if (lack) { choose(lack); return said("warn", `${lack.name} ยังไม่มีเทกเจอร์ เลือกรูป .png ก่อน`); } if (twin) { choose(twin); return said("warn", `${twin.kind === "head" ? "หัว" : "ชุด"}เบอร์ ${twin.no} ซ้ำกัน เปลี่ยนเบอร์ก่อน`); } 
   b.disabled = true; said("", "กำลังแพ็ก");
   try {
-    const L_ = []; for (const h of parts) { build(h); if (!h.bones) h.bones = h.kind === "head" ? K.build(h.model, h.adj) : h.model ? O.fromModel(h.model, h.adj, h.arm, !h.hide) : O.fromSkin(h.arm, !h.hide); L_.push({ kind: h.kind, no: h.no, name: h.name.trim() || (h.kind === "head" ? "หัว" : "ชุด"), slot: h.slot, hide: h.hide, arm: h.arm, model: h.model, adj: h.adj, bones: h.bones, res: h.res, texture: h.bytes, icon: await shot(h, 64) }); }
-    let base; const nm = $("mod").value.trim() || "KUPO SKIN", { zip, items } = KupoEmbed.pack(JSZip, window.KUPO_SKELETON, L_, { name: nm, cover: await shot(parts[0], 256) }), blob = await zip.generateAsync({ type: "blob", compression: "DEFLATE" }); if (Object.keys((await JSZip.loadAsync(blob, { checkCRC32: true })).files).length !== Object.keys(zip.files).length) throw Error("zip"); base = plain(`${nm} ${L_[0].kind === "head" ? "H" : "B"}${L_[0].no}`) + stamp(); await save(base, blob, o, ".mcaddon");
+    step = "โมเดล"; const L_ = []; for (const h of parts) { build(h); if (!h.bones) h.bones = h.kind === "head" ? K.build(h.model, h.adj) : h.model ? O.fromModel(h.model, h.adj, h.arm, !h.hide) : O.fromSkin(h.arm, !h.hide); L_.push({ kind: h.kind, no: h.no, name: h.name.trim() || (h.kind === "head" ? "หัว" : "ชุด"), slot: h.slot, hide: h.hide, arm: h.arm, model: h.model, adj: h.adj, bones: h.bones, res: h.res, texture: h.bytes, icon: bytes(shot(h, 64)) }); }
+    step = "รวมไฟล์"; let base; const nm = $("mod").value.trim() || "KUPO SKIN", { files, items } = KupoEmbed.pack(null, window.KUPO_SKELETON, L_, { name: nm, cover: bytes(shot(parts[0], 256)) }), blob = await sealed(files);
+    step = "บันทึก"; base = plain(`${nm} ${L_[0].kind === "head" ? "H" : "B"}${L_[0].no}`) + stamp(); await save(base, blob, o, ".mcaddon");
     for (const [k, t] of items.entries()) { const p = document.createElement("span"); p.style.cssText = "display:block;color:var(--ink);overflow-wrap:anywhere"; p.textContent = `${L_[k].name}: /give @s ${t}`; o.append(p); }
     sendUI(o, blob, base);
-  } catch (e) { console.error(e); said("bad", "แพ็กไม่สำเร็จ ลองเปิดโมเดลใหม่อีกครั้ง"); }
+  } catch (e) { console.error(e); said("bad", `แพ็กไม่สำเร็จ ตอน${step} (${String(e && e.message || e).slice(0, 160)}) ถ่ายหน้านี้ส่งให้เจ้าของเว็บได้เลย`); }
   b.disabled = false;
 };
 requestAnimationFrame(frame); if (!gl) $("tag").textContent = "เครื่องนี้แสดงภาพ 3D ไม่ได้ แต่แพ็กได้";
